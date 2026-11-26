@@ -1,0 +1,27 @@
+{
+  "final_analysis_octet_22x4": {
+    "low_sd_typical": "cell_r15_c00",
+    "median_sd_typical": "cell_r09_c01",
+    "high_error_review": "cell_r05_c02"
+  },
+  "final_analysis_gyroid_skeleton_smooth_displacement": {
+    "low_sd_accepted": "cell_r11_c03",
+    "median_sd_accepted": "cell_r06_c02",
+    "high_error_review": "cell_r11_c01"
+  },
+  "final_analysis_gyroid_sheet_23x4": {
+    "low_sd_typical": "cell_r08_c00",
+    "median_sd_typical": "cell_r17_c01",
+    "high_error_review": "cell_r16_c00"
+  },
+  "final_analysis_schwarzp_22x4": {
+    "low_sd_typical": "cell_r11_c02",
+    "median_sd_typical": "cell_r02_c00",
+    "highest_sd_complete_cell": "cell_r10_c03"
+  },
+  "final_analysis_diamond_skeleton_17x4": {
+    "low_sd_typical": "cell_r03_c01",
+    "median_sd_typical": "cell_r09_c01",
+    "high_error_review": "cell_r04_c00"
+  }
+}

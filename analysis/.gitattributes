@@ -1,0 +1,4 @@
+/CTScanRawData/DiamondSkeleton/6-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
+/CTScanRawData/GyroidSheet/7-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
+/CTScanRawData/GyroidSkeletonSpiralWound/8-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
+/CTScanRawData/SchwarzPSheet/2-mini_vol.tif filter=lfs diff=lfs merge=lfs -text

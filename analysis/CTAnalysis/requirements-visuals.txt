@@ -1,0 +1,4 @@
+-r requirements.txt
+pyvista==0.46.4
+vtk==9.5.2
+PyQt5==5.15.11

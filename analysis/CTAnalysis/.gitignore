@@ -1,0 +1,9 @@
+__pycache__/
+.venv/
+standardized_ct_analysis/
+unitcell_reference/**/*.tif
+unitcell_reference/**/*.tiff
+!unitcell_reference/**/*.npy
+!requirements.txt
+!requirements-visuals.txt
+!LICENSE.txt
