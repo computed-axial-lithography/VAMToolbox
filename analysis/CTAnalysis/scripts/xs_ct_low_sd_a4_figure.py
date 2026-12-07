@@ -31,7 +31,8 @@ GEOMETRIES = (
 
 CT_COLOR = "#00A8C6"
 TARGET_COLOR = "#D946C5"
-CONTEXT_COLOR = "#777777"
+CONTEXT_COLOR = "#333333"
+CONTEXT_OPACITY = 0.50
 # Near-side orthographic view used in the user's Schwarz-P comparison: mostly
 # along negative thickness rho, with small transverse and longitudinal offsets
 # so the two surfaces remain visually separable.
@@ -148,8 +149,8 @@ def _render_with_explorer_camera(
         plotter.add_points(
             context,
             color=CONTEXT_COLOR,
-            opacity=0.12,
-            point_size=1.8,
+            opacity=CONTEXT_OPACITY,
+            point_size=2.2,
             render_points_as_spheres=False,
         )
     if mode in ("ct", "overlay"):
@@ -193,9 +194,9 @@ def _render_with_original_a4_camera(
     if mode == "overlay" and context is not None and len(context):
         axis.scatter(
             *context.T,
-            s=0.8,
+            s=1.6,
             c=CONTEXT_COLOR,
-            alpha=0.12,
+            alpha=CONTEXT_OPACITY,
             edgecolors="none",
             depthshade=False,
         )
