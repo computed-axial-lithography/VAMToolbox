@@ -17,6 +17,7 @@ import xs_ct_gyroid_sheet_final_analysis as core
 import xs_ct_diamond_skeleton_final_analysis as analysis
 import xs_ct_schwarzp_triangle_mesh_validation as meshcore
 from xs_ct_gyroid_halo_refit_mesh_validation import exact_candidate_triangle_distance
+import xs_ct_signed_distance as sd
 
 
 OUT = analysis.OUT
@@ -43,7 +44,9 @@ def main() -> None:
     phase=np.asarray(summary["periodic_phase_l_rho_z_vox"],dtype=float)
     threshold=float(summary["fixed_raw_threshold"])
     ct=tifffile.imread(core.CT_PATH).astype(np.float32)[:,:core.Y_STOP,:]
-    av,al,af,afl=meshcore.actual_mesh(core.segment(ct,threshold),grid)
+    ct_mask=core.segment(ct,threshold)
+    av,al,af,afl=meshcore.actual_mesh(ct_mask,grid)
+    sd.remember_mesh(av, af, OUT / "ct_render_signed.npz")
     actual_triangles=av[af]
     target_mask=np.load(core.TARGET_PATH).astype(bool); local,faces,_=core.periodic_cell_mesh(target_mask)
     targets=meshcore.target_meshes(local,faces,grid,target_mask.shape,orientation,phase,field)
@@ -72,9 +75,12 @@ def main() -> None:
         ctt=exact_candidate_triangle_distance(aq,tt)*core.VOXEL_UM
         ttc=exact_candidate_triangle_distance(tq,at)*core.VOXEL_UM
         full=exact_candidate_triangle_distance(fq,at)*core.VOXEL_UM
-        arrays[key]={"ct_to_target":ctt,"target_to_ct":ttc,"full_target_to_ct":full}
+        ctt_sg=sd.signed_ct_to_target(ctt,aq,sd.triangle_vertices(tt),ct_mask)
+        sd.remember(key, aq, ctt_sg)
+        ttc_sg=sd.signed_target_to_ct(ttc,tq,sd.triangle_vertices(at),ct_mask)
+        arrays[key]={"ct_to_target":ctt,"target_to_ct":ttc,"full_target_to_ct":full,"ct_to_target_signed":ctt_sg,"target_to_ct_signed":ttc_sg}
         cs,ts,fs=meshcore.stats(ctt),meshcore.stats(ttc),meshcore.stats(full)
-        rows.append({"cell_id":key,"row":row,"column":column,
+        rows.append({"cell_id":key,"row":row,"column":column,**sd.row_fields(ctt_sg,ttc_sg,core.VOXEL_UM),
                      **{f"overlap_ct_to_target_{n}":v for n,v in cs.items()},
                      **{f"overlap_target_to_ct_{n}":v for n,v in ts.items()},
                      "overlap_bidirectional_mean_um":.5*(cs["mean_um"]+ts["mean_um"]),

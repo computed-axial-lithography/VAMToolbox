@@ -22,6 +22,7 @@ from skimage import measure
 
 import xs_ct_gyroid_sheet_final_analysis as analysis
 from xs_ct_gyroid_halo_refit_mesh_validation import exact_candidate_triangle_distance
+import xs_ct_signed_distance as sd
 
 
 OUT = analysis.OUT
@@ -252,9 +253,9 @@ def main() -> None:
 
     ct = tifffile.imread(analysis.CT_PATH).astype(np.float32)
     retained_ct = ct[:, : analysis.Y_STOP, :]
-    vertices, labels, faces, face_labels = actual_mesh(
-        analysis.segment(retained_ct, threshold), grid
-    )
+    ct_mask = analysis.segment(retained_ct, threshold)
+    vertices, labels, faces, face_labels = actual_mesh(ct_mask, grid)
+    sd.remember_mesh(vertices, faces, OUT / "ct_render_signed.npz")
     actual_triangles = vertices[faces]
 
     target_mask = np.load(analysis.TARGET_PATH).astype(bool)
@@ -296,10 +297,15 @@ def main() -> None:
             exact_candidate_triangle_distance(full_query, actual_halo)
             * analysis.VOXEL_UM
         )
+        ctt_sg = sd.signed_ct_to_target(ct_to_target, actual_query, sd.triangle_vertices(target_halo), ct_mask)
+        sd.remember(key, actual_query, ctt_sg)
+        ttc_sg = sd.signed_target_to_ct(target_to_ct, target_query, sd.triangle_vertices(actual_halo), ct_mask)
         arrays[key] = {
             "ct_to_target": ct_to_target,
             "target_to_ct": target_to_ct,
             "full_target_to_ct": full_target_to_ct,
+            "ct_to_target_signed": ctt_sg,
+            "target_to_ct_signed": ttc_sg,
         }
         ctt_stats = stats(ct_to_target)
         ttc_stats = stats(target_to_ct)
@@ -309,6 +315,7 @@ def main() -> None:
                 "cell_id": key,
                 "row": row,
                 "column": column,
+                **sd.row_fields(ctt_sg, ttc_sg, analysis.VOXEL_UM),
                 **{
                     f"overlap_ct_to_target_{name}": value
                     for name, value in ctt_stats.items()

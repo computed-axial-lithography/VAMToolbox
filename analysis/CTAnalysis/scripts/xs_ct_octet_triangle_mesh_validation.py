@@ -16,6 +16,7 @@ import tifffile
 
 import xs_ct_octet_final_sparse_anchor_analysis as analysis
 import xs_ct_octet_unitcell_surface_deviation as core
+import xs_ct_signed_distance as sd
 from xs_ct_gyroid_halo_refit_mesh_validation import exact_candidate_triangle_distance, mesh_surface
 
 
@@ -77,6 +78,7 @@ def main() -> None:
     ct = tifffile.imread(analysis.CT_PATH).astype(np.float32)
     segmented = core.mask_at_threshold(ct, analysis.THRESHOLD)
     av, al, af, afl = retained_actual_mesh(segmented, grid, z_edges, outer)
+    sd.remember_mesh(av, af, OUT / "ct_render_signed.npz")
     local, local_faces = analysis.periodic_cell_mesh(np.load(analysis.TARGET_PATH).astype(bool))
     target = mapped_target_mesh(local, local_faces, grid, row_centers, outer, np.load(analysis.TARGET_PATH).shape, orientation, field)
     actual_triangles = av[af]
@@ -94,10 +96,15 @@ def main() -> None:
             ctt = exact_candidate_triangle_distance(aq, target_overlap_triangles) * analysis.VOXEL_UM
             ttc = exact_candidate_triangle_distance(tq, actual_halo_triangles) * analysis.VOXEL_UM
             full = exact_candidate_triangle_distance(fq, actual_halo_triangles) * analysis.VOXEL_UM
-            arrays[key] = {"ct_to_target": ctt, "target_to_ct": ttc, "full_target_to_ct": full}
+            ctt_sg = sd.signed_ct_to_target(ctt, aq, sd.triangle_vertices(target_overlap_triangles), segmented)
+            sd.remember(key, aq, ctt_sg)
+            ttc_sg = sd.signed_target_to_ct(ttc, tq, sd.triangle_vertices(actual_halo_triangles), segmented)
+            arrays[key] = {"ct_to_target": ctt, "target_to_ct": ttc, "full_target_to_ct": full,
+                           "ct_to_target_signed": ctt_sg, "target_to_ct_signed": ttc_sg}
             ctt_s, ttc_s, full_s = stats(ctt), stats(ttc), stats(full)
             rows.append({
                 "cell_id": key, "row": row, "column": column,
+                **sd.row_fields(ctt_sg, ttc_sg, analysis.VOXEL_UM),
                 **{f"overlap_ct_to_target_{k}": v for k, v in ctt_s.items()},
                 **{f"overlap_target_to_ct_{k}": v for k, v in ttc_s.items()},
                 "overlap_bidirectional_mean_um": .5 * (ctt_s["mean_um"] + ttc_s["mean_um"]),

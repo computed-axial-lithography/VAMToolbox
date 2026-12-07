@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>R2R CAL – signed CT→target close-up viewer</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#d9d9de; --bg:#fafafa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.4 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color:var(--ink); background:var(--bg);
+         display:grid; grid-template-columns:300px 1fr; height:100vh; }
+  aside { border-right:1px solid var(--line); padding:16px; overflow:auto; background:#fff; }
+  h1 { font-size:15px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; }
+  label { display:block; font-weight:600; margin:14px 0 4px; }
+  select, input[type=number] { width:100%; padding:5px 6px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .row { display:flex; gap:8px; } .row > div { flex:1; }
+  button { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; margin:4px 4px 0 0; }
+  button.primary { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
+  textarea { width:100%; height:150px; font:11px/1.35 ui-monospace, Consolas, monospace; border:1px solid var(--line); border-radius:6px; padding:6px; }
+  .note { color:var(--muted); font-size:12px; margin-top:6px; }
+  .cells { font:11px ui-monospace, Consolas, monospace; color:var(--muted); }
+  main { position:relative; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #gl { cursor:grab; } #gl:active { cursor:grabbing; }
+  #overlay { pointer-events:none; }
+  .cbar { height:12px; border-radius:2px; border:1px solid var(--line); }
+  .cbar-lab { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Signed CT→target close-ups</h1>
+  <div class="sub">Drag to rotate · wheel to zoom · shift-drag or right-drag to pan. Air side is up.</div>
+
+  <label for="geom">Geometry</label>
+  <select id="geom"></select>
+  <div class="cells" id="cells"></div>
+
+  <div class="row">
+    <div><label for="elev">Elevation (°)</label><input id="elev" type="number" step="1"></div>
+    <div><label for="azim">Azimuth (°)</label><input id="azim" type="number" step="1"></div>
+  </div>
+  <button id="reset">Reset to default</button>
+
+  <label for="clim">Colour limit ± (µm)</label>
+  <input id="clim" type="number" step="50" min="50">
+  <div class="cbar" id="cbar"></div>
+  <div class="cbar-lab"><span id="cl0"></span><span>0</span><span id="cl1"></span></div>
+  <div class="note">Red = printed surface outside the target (excess); blue = inside (missing). Grey = not scored.</div>
+
+  <label>Export</label>
+  <button class="primary" id="png">Save PNG (2×)</button>
+  <div class="note">The 1 mm scale bar is drawn in the image plane (orthographic view).</div>
+
+  <label for="json">Views for the publication renders</label>
+  <textarea id="json" readonly></textarea>
+  <button id="copy">Copy</button><button id="dl">Download closeup_views.json</button>
+  <div class="note">Put closeup_views.json in <code>signed_summary/closeups/</code> and rerun <code>xs_ct_signed_closeups.py</code>
+    (or paste the numbers to Claude) to make the 2400-px renders with exactly these angles.</div>
+</aside>
+<main>
+  <canvas id="gl"></canvas>
+  <canvas id="overlay"></canvas>
+</main>
+
+<script>
+const META = /*__META__*/null;
+const DATA = /*__DATA__*/null;
+
+const $ = id => document.getElementById(id);
+const gl = $("gl").getContext("webgl2", {preserveDrawingBuffer:true, antialias:true, premultipliedAlpha:false});
+if (!gl) document.body.innerHTML = "<p style='padding:20px'>This browser does not support WebGL2.</p>";
+
+function dec(b64, Type) {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return new Type(u.buffer);
+}
+
+const VS = `#version 300 es
+in vec3 pos; in vec3 nrm; in float val;
+uniform vec3 r0, r1, r2, centre; uniform float ppm, zspan, clim; uniform vec2 pan, size;
+uniform vec3 cmap[17]; uniform vec3 grey;
+out vec3 vn; out vec3 col;
+vec3 lut(float t){ float x = clamp(t,0.0,1.0)*16.0; int i = int(min(floor(x),15.0)); return mix(cmap[i], cmap[i+1], x-float(i)); }
+void main(){
+  vec3 p = pos - centre;
+  vec3 q = vec3(dot(r0,p), dot(r1,p), dot(r2,p));
+  gl_Position = vec4((q.x*ppm + pan.x)*2.0/size.x, (q.y*ppm + pan.y)*2.0/size.y, -q.z/zspan, 1.0);
+  vn = vec3(dot(r0,nrm), dot(r1,nrm), dot(r2,nrm));
+  col = val < -1e8 ? grey : lut(0.5 + 0.5*val/clim);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vn; in vec3 col; uniform vec3 light; out vec4 o;
+void main(){
+  vec3 n = normalize(vn); if (n.z < 0.0) n = -n;
+  float diff = clamp(dot(n, light), 0.0, 1.0);
+  vec3 h = normalize(light + vec3(0.0,0.0,1.0));
+  float spec = pow(clamp(dot(n,h),0.0,1.0), 40.0);
+  o = vec4(clamp(col*(0.38+0.62*diff) + 0.18*spec, 0.0, 1.0), 1.0);
+}`;
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+gl.bindAttribLocation(prog, 0, "pos"); gl.bindAttribLocation(prog, 1, "nrm"); gl.bindAttribLocation(prog, 2, "val");
+gl.linkProgram(prog); gl.useProgram(prog);
+const U = n => gl.getUniformLocation(prog, n);
+gl.uniform3fv(U("cmap"), META.cmap.flat()); gl.uniform3fv(U("grey"), META.grey); gl.uniform3fv(U("light"), META.light);
+gl.enable(gl.DEPTH_TEST);
+
+const meshes = {};
+function mesh(name){
+  if (meshes[name]) return meshes[name];
+  const d = DATA[name];
+  const pos = dec(d.pos, Float32Array), nrm = dec(d.nrm, Int8Array), val = dec(d.val, Float32Array), idx = dec(d.idx, Uint32Array);
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const buf = (data, loc, n, type, norm) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, 0, 0); };
+  buf(pos, 0, 3, gl.FLOAT, false); buf(nrm, 1, 3, gl.BYTE, true); buf(val, 2, 1, gl.FLOAT, false);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  const lo = [1e9,1e9,1e9], hi = [-1e9,-1e9,-1e9];
+  for (let i = 0; i < pos.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], pos[i+k]); hi[k] = Math.max(hi[k], pos[i+k]); }
+  const centre = lo.map((v,k) => (v+hi[k])/2), diag = Math.hypot(hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2]);
+  return meshes[name] = {vao, count: idx.length, centre, diag, pos};
+}
+
+const names = Object.keys(DATA);
+const views = {}; names.forEach(n => views[n] = {elev: DATA[n].elev, azim: DATA[n].azim});
+const state = {name: names[0], zoom: 1, pan: [0,0], clim: META.clim_um};
+names.forEach(n => $("geom").add(new Option(n, n)));
+
+function rows(elev, azim){
+  const a = azim*Math.PI/180, e = elev*Math.PI/180, ca = Math.cos(a), sa = Math.sin(a), ce = Math.cos(e), se = Math.sin(e);
+  // identical to rasterize(): rot = rx(e) @ rz(a)
+  return [[ca, sa, 0], [-se*sa, se*ca, ce], [ce*sa, -ce*ca, se]];
+}
+function fitPpm(m, w, h, R){
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; const p = m.pos, c = m.centre;
+  for (let i = 0; i < p.length; i += 30) { const d=[p[i]-c[0],p[i+1]-c[1],p[i+2]-c[2]];
+    const x = R[0][0]*d[0]+R[0][1]*d[1]+R[0][2]*d[2], y = R[1][0]*d[0]+R[1][1]*d[1]+R[1][2]*d[2];
+    x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y); }
+  return {ppm: 0.92*Math.min(w/(x1-x0), h/(y1-y0)), off:[-(x0+x1)/2, -(y0+y1)/2]};
+}
+
+function draw(scale = 1, target = null){
+  const cv = $("gl"), dpr = (window.devicePixelRatio||1)*scale;
+  const w = Math.round(cv.clientWidth*dpr), h = Math.round(cv.clientHeight*dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(1,1,1,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const m = mesh(state.name), v = views[state.name], R = rows(v.elev, v.azim);
+  const fit = fitPpm(m, w, h, R), ppm = fit.ppm*state.zoom;
+  gl.uniform3fv(U("r0"), R[0]); gl.uniform3fv(U("r1"), R[1]); gl.uniform3fv(U("r2"), R[2]);
+  gl.uniform3fv(U("centre"), m.centre); gl.uniform1f(U("ppm"), ppm); gl.uniform1f(U("zspan"), m.diag);
+  gl.uniform2f(U("pan"), fit.off[0]*ppm + state.pan[0]*dpr, fit.off[1]*ppm - state.pan[1]*dpr); gl.uniform2f(U("size"), w, h);
+  gl.uniform1f(U("clim"), state.clim);
+  gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
+  // overlay: 1 mm scale bar
+  const ov = target || $("overlay"); if (!target) { ov.width = w; ov.height = h; }
+  const g = ov.getContext("2d"); if (!target) g.clearRect(0,0,w,h);
+  const bar = ppm, x = 0.04*w, y = h - 0.05*h;
+  g.fillStyle = "#000"; g.fillRect(x, y, bar, Math.max(3, 4*dpr/ (window.devicePixelRatio||1)));
+  g.font = `${12*dpr}px Arial`; g.fillText("1 mm", x, y - 6*dpr);
+  sync();
+}
+
+function sync(){
+  const v = views[state.name];
+  $("elev").value = Math.round(v.elev*10)/10; $("azim").value = Math.round(v.azim*10)/10; $("clim").value = state.clim;
+  $("cells").textContent = DATA[state.name].cells.join(" ") + ` · ${DATA[state.name].triangles.toLocaleString()} triangles`;
+  $("json").value = JSON.stringify(Object.fromEntries(names.map(n => [n, {elev: Math.round(views[n].elev*10)/10, azim: Math.round(views[n].azim*10)/10}])), null, 2);
+  $("cl0").textContent = `−${state.clim}`; $("cl1").textContent = `+${state.clim}`;
+}
+$("cbar").style.background = `linear-gradient(to right, ${META.cmap.map(c => `rgb(${c.map(x=>Math.round(x*255)).join(",")})`).join(",")})`;
+
+let drag = null;
+$("gl").addEventListener("contextmenu", e => e.preventDefault());
+$("gl").addEventListener("pointerdown", e => { drag = {x:e.clientX, y:e.clientY, pan: e.shiftKey || e.button === 2}; $("gl").setPointerCapture(e.pointerId); });
+$("gl").addEventListener("pointermove", e => {
+  if (!drag) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) { state.pan[0] += dx; state.pan[1] += dy; }
+  else { const v = views[state.name]; v.azim = ((v.azim - dx*0.4 + 540) % 360) - 180; v.elev = Math.max(-90, Math.min(90, v.elev + dy*0.4)); }
+  draw();
+});
+$("gl").addEventListener("pointerup", () => drag = null);
+$("gl").addEventListener("wheel", e => { e.preventDefault(); state.zoom *= Math.exp(-e.deltaY*0.0012); draw(); }, {passive:false});
+$("geom").addEventListener("change", e => { state.name = e.target.value; state.zoom = 1; state.pan = [0,0]; draw(); });
+$("elev").addEventListener("change", e => { views[state.name].elev = +e.target.value; draw(); });
+$("azim").addEventListener("change", e => { views[state.name].azim = +e.target.value; draw(); });
+$("clim").addEventListener("change", e => { state.clim = Math.max(50, +e.target.value); draw(); });
+$("reset").addEventListener("click", () => { views[state.name] = {elev: DATA[state.name].elev, azim: DATA[state.name].azim}; state.zoom = 1; state.pan=[0,0]; draw(); });
+$("png").addEventListener("click", () => {
+  draw(2); const cv = $("gl"), out = document.createElement("canvas"); out.width = cv.width; out.height = cv.height;
+  out.getContext("2d").drawImage(cv, 0, 0); draw(2, out);
+  const a = document.createElement("a"); const v = views[state.name];
+  a.download = `closeup_${state.name.replace(/ /g,"_")}_e${Math.round(v.elev)}_a${Math.round(v.azim)}.png`; a.href = out.toDataURL("image/png"); a.click();
+  draw();
+});
+$("copy").addEventListener("click", () => { $("json").select(); (navigator.clipboard ? navigator.clipboard.writeText($("json").value) : Promise.reject()).catch(() => document.execCommand("copy")); });
+$("dl").addEventListener("click", () => { const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([$("json").value], {type:"application/json"})); a.download = "closeup_views.json"; a.click(); });
+window.addEventListener("resize", () => draw());
+draw();
+</script>
+</body>
+</html>

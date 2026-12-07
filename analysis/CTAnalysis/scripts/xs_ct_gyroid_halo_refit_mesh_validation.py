@@ -417,6 +417,7 @@ def mesh_evaluation(details: dict[str, object], field: np.ndarray) -> tuple[list
     av_abs = av + (np.asarray(shape) - 1.0) / 2.0 + origin
     al = final.owner_labels(av_abs, np.asarray(details["l_edges"]), details["ownership_z_edges"])
     av, af, al, afl = retained_mesh(av, af, al, shape, source)
+    import xs_ct_signed_distance as sd; sd.remember_mesh(av, af, OUT / "ct_render_signed.npz", (np.asarray(shape, dtype=float) - 1.0) / 2.0)
 
     tv_full, tf_full = mesh_surface(np.asarray(details["target_mask"]))
     tl_full = final.uniform_target_labels(tv_full, shape)
@@ -458,13 +459,21 @@ def mesh_evaluation(details: dict[str, object], field: np.ndarray) -> tuple[list
                 d12 = exact_candidate_triangle_distance(aq[ci], target_tri, 12)
                 d24 = exact_candidate_triangle_distance(aq[ci], target_tri, 24)
                 convergence.extend(np.abs(d12 - d24) * VOXEL_UM)
+            import xs_ct_signed_distance as sd
+            offset = (np.asarray(shape, dtype=float) - 1.0) / 2.0
+            ctt_sg = sd.signed_ct_to_target(ctt, aq, sd.triangle_vertices(target_tri), np.asarray(details["ct_mask"]), offset)
+            sd.remember(key, aq, ctt_sg, offset)
+            ttc_sg = sd.signed_target_to_ct(ttc, tq, sd.triangle_vertices(actual_tri), np.asarray(details["ct_mask"]), offset)
             arrays[key] = {
                 "ct_to_target": ctt,
                 "target_to_ct": ttc,
                 "full_target_to_ct": full,
+                "ct_to_target_signed": ctt_sg,
+                "target_to_ct_signed": ttc_sg,
             }
             rows.append({
                 "cell_id": key, "row": r, "column": c,
+                **sd.row_fields(ctt_sg, ttc_sg, VOXEL_UM),
                 "ct_to_target_mean_um": float(np.mean(ctt)), "ct_to_target_std_um": float(np.std(ctt, ddof=1)),
                 "target_to_ct_mean_um": float(np.mean(ttc)), "target_to_ct_std_um": float(np.std(ttc, ddof=1)),
                 "bidirectional_mean_um": 0.5 * (float(np.mean(ctt)) + float(np.mean(ttc))),
