@@ -2,3 +2,7 @@
 /CTScanRawData/GyroidSheet/7-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
 /CTScanRawData/GyroidSkeletonSpiralWound/8-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
 /CTScanRawData/SchwarzPSheet/2-mini_vol.tif filter=lfs diff=lfs merge=lfs -text
+/CTRawData/sheet_tpms_gyroid.tif filter=lfs diff=lfs merge=lfs -text
+/CTRawData/sheet_tpms_schwarzp.tif filter=lfs diff=lfs merge=lfs -text
+/CTRawData/skeletal_tpms_diamond.tif filter=lfs diff=lfs merge=lfs -text
+/CTRawData/skeletal_tpms_gyroid_wrapped.tif filter=lfs diff=lfs merge=lfs -text
